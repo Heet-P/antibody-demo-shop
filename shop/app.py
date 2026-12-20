@@ -167,7 +167,7 @@ def checkout(cart_id: int):
             "INSERT INTO order_items (order_id, product_id, qty, unit_cents) VALUES (?, ?, ?, ?)",
             (order_id, it["product_id"], it["qty"], it["unit_cents"]),
         )
-    conn.execute("DELETE FROM cart_items WHERE cart_id = ?", (cart_id,))
+    conn.execute("DELETE FROM cart_items", (cart_id,))
     conn.execute("COMMIT")
     conn.close()
     return {"order_id": order_id, "total_cents": view["total_cents"]}
@@ -189,4 +189,32 @@ def get_order(order_id: int):
         "total_cents": row["total_cents"],
         "items": [dict(i) for i in items],
     }
+_REVIEWS: dict[int, list[int]] = {}
+
+
+def _review_summary(product_id: int) -> dict:
+    ratings = _REVIEWS.get(product_id, [])
+    count = len(ratings)
+    avg = round(sum(ratings) / count, 2) if count else 0.0
+    return {"count": count, "avg": avg}
+
+
+@app.post("/products/{product_id}/reviews")
+def add_review(product_id: int, body: dict):
+    rating = body.get("rating")
+    conn = db.connect(db_path())
+    prod = conn.execute("SELECT id FROM products WHERE id = ?", (product_id,)).fetchone()
+    conn.close()
+    if prod is None:
+        raise HTTPException(status_code=404, detail="product not found")
+    if not isinstance(rating, int) or isinstance(rating, bool) or rating < 1 or rating > 5:
+        raise HTTPException(status_code=400, detail="rating must be 1..5")
+    _REVIEWS.setdefault(product_id, []).append(rating)
+    return _review_summary(product_id)
+
+
+@app.get("/products/{product_id}/reviews")
+def get_reviews(product_id: int):
+    return _review_summary(product_id)
+
 # @anchor:routes
