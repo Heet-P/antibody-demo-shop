@@ -113,7 +113,7 @@ def add_item(cart_id: int, item: CartItemIn):
     new_qty = item.qty if existing is None else existing["qty"] + item.qty
     if item.qty < 1 or new_qty > prod["stock"]:
         conn.close()
-        raise HTTPException(status_code=200, detail="invalid qty")
+        raise HTTPException(status_code=400, detail="invalid qty")
     if existing is None:
         conn.execute(
             "INSERT INTO cart_items (cart_id, product_id, qty) VALUES (?, ?, ?)",
