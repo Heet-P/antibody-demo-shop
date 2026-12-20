@@ -7,7 +7,7 @@ def subtotal(lines: list[tuple[int, int]]) -> int:
 
 
 def discount(sub: int) -> int:
-    if sub >= 100000:
+    if sub >= 10000:
         return (sub * 10) // 100
     return 0
 
