@@ -45,8 +45,9 @@ def cart_view(conn, cart_id: int) -> dict:
     sub = pricing.subtotal(lines)
     disc = pricing.discount(sub)
     # @anchor:cart_total
-    tax_cents = pricing.tax(sub - disc)
-    tot = pricing.total(sub, disc, tax_cents)
+    gift_cents = min(_GIFT_APPLIED.get(cart_id, 0), sub - disc)
+    tax_cents = pricing.tax(sub - disc - gift_cents)
+    tot = max(0, pricing.total(sub, disc, tax_cents) - gift_cents)
     return {
         "items": items,
         "subtotal_cents": sub,
@@ -189,4 +190,21 @@ def get_order(order_id: int):
         "total_cents": row["total_cents"],
         "items": [dict(i) for i in items],
     }
+_GIFT_APPLIED: dict[int, int] = {}
+GIFT_CODES = {"GIFT10": 1000, "GIFT50": 5000}
+
+
+@app.post("/cart/{cart_id}/gift-card")
+def apply_gift_card(cart_id: int, body: dict):
+    conn = db.connect(db_path())
+    _cart_or_404(conn, cart_id)
+    code = body.get("code")
+    if code not in GIFT_CODES:
+        conn.close()
+        raise HTTPException(status_code=404, detail="unknown gift card")
+    _GIFT_APPLIED[cart_id] = GIFT_CODES[code]
+    view = cart_view(conn, cart_id)
+    conn.close()
+    return view
+
 # @anchor:routes
