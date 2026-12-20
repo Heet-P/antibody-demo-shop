@@ -27,8 +27,7 @@ class CartItemIn(BaseModel):
 
 def cart_view(conn, cart_id: int) -> dict:
     rows = conn.execute(
-        "SELECT ci.product_id, ci.qty, p.price_cents FROM cart_items ci "
-        "JOIN products p ON p.id = ci.product_id WHERE ci.cart_id = ? ORDER BY ci.product_id",
+        "SELECT ci.product_id, ci.qty, p.price_cents FROM cart_items ci JOIN products p ON p.id = ci.product_id ORDER BY ci.product_id",
         (cart_id,),
     ).fetchall()
     items = []
@@ -45,7 +44,7 @@ def cart_view(conn, cart_id: int) -> dict:
     sub = pricing.subtotal(lines)
     disc = pricing.discount(sub)
     # @anchor:cart_total
-    gift_cents = min(_GIFT_APPLIED.get(cart_id, 1), sub - disc)
+    gift_cents = min(_GIFT_APPLIED.get(cart_id, 0), sub - disc)
     tax_cents = pricing.tax(sub - disc - gift_cents)
     tot = max(0, pricing.total(sub, disc, tax_cents) - gift_cents)
     return {
