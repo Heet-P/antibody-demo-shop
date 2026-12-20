@@ -46,7 +46,7 @@ def cart_view(conn, cart_id: int) -> dict:
     disc = pricing.discount(sub)
     # @anchor:cart_total
     gift_cents = min(_GIFT_APPLIED.get(cart_id, 0), sub - disc)
-    tax_cents = pricing.tax(sub - disc + gift_cents)
+    tax_cents = pricing.tax(sub - disc - gift_cents)
     tot = max(0, pricing.total(sub, disc, tax_cents) - gift_cents)
     return {
         "items": items,
