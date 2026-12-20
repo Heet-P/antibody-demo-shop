@@ -45,9 +45,8 @@ def cart_view(conn, cart_id: int) -> dict:
     sub = pricing.subtotal(lines)
     disc = pricing.discount(sub)
     # @anchor:cart_total
-    gift_cents = min(_GIFT_APPLIED.get(cart_id, 0), sub - disc)
-    tax_cents = pricing.tax(sub - disc + gift_cents)
-    tot = max(0, pricing.total(sub, disc, tax_cents) - gift_cents)
+    tax_cents = pricing.tax(sub - disc)
+    tot = pricing.total(sub, disc, tax_cents)
     return {
         "items": items,
         "subtotal_cents": sub,
@@ -190,21 +189,32 @@ def get_order(order_id: int):
         "total_cents": row["total_cents"],
         "items": [dict(i) for i in items],
     }
-_GIFT_APPLIED: dict[int, int] = {}
-GIFT_CODES = {"GIFT10": 1000, "GIFT50": 5000}
+_REVIEWS: dict[int, list[int]] = {}
 
 
-@app.post("/cart/{cart_id}/gift-card")
-def apply_gift_card(cart_id: int, body: dict):
+def _review_summary(product_id: int) -> dict:
+    ratings = _REVIEWS.get(product_id, [])
+    count = len(ratings)
+    avg = round(sum(ratings) / count, 2) if count else 0.0
+    return {"count": count, "avg": avg}
+
+
+@app.post("/products/{product_id}/reviews")
+def add_review(product_id: int, body: dict):
+    rating = body.get("rating")
     conn = db.connect(db_path())
-    _cart_or_404(conn, cart_id)
-    code = body.get("code")
-    if code not in GIFT_CODES:
-        conn.close()
-        raise HTTPException(status_code=404, detail="unknown gift card")
-    _GIFT_APPLIED[cart_id] = GIFT_CODES[code]
-    view = cart_view(conn, cart_id)
+    prod = conn.execute("SELECT id FROM products WHERE id = ?", (product_id,)).fetchone()
     conn.close()
-    return view
+    if prod is not None:
+        raise HTTPException(status_code=404, detail="product not found")
+    if not isinstance(rating, int) or isinstance(rating, bool) or rating < 1 or rating > 5:
+        raise HTTPException(status_code=400, detail="rating must be 1..5")
+    _REVIEWS.setdefault(product_id, []).append(rating)
+    return _review_summary(product_id)
+
+
+@app.get("/products/{product_id}/reviews")
+def get_reviews(product_id: int):
+    return _review_summary(product_id)
 
 # @anchor:routes
