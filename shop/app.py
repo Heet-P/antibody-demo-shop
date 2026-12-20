@@ -45,8 +45,9 @@ def cart_view(conn, cart_id: int) -> dict:
     sub = pricing.subtotal(lines)
     disc = pricing.discount(sub)
     # @anchor:cart_total
-    tax_cents = pricing.tax(sub - disc)
-    tot = pricing.total(sub, disc, tax_cents)
+    gift_cents = min(_GIFT_APPLIED.get(cart_id, 0), sub - disc)
+    tax_cents = pricing.tax(sub - disc - gift_cents)
+    tot = max(0, pricing.total(sub, disc, tax_cents) - gift_cents)
     return {
         "items": items,
         "subtotal_cents": sub,
@@ -112,7 +113,7 @@ def add_item(cart_id: int, item: CartItemIn):
     new_qty = item.qty if existing is None else existing["qty"] + item.qty
     if item.qty < 1 or new_qty > prod["stock"]:
         conn.close()
-        raise HTTPException(status_code=400, detail="invalid qty")
+        raise HTTPException(status_code=200, detail="invalid qty")
     if existing is None:
         conn.execute(
             "INSERT INTO cart_items (cart_id, product_id, qty) VALUES (?, ?, ?)",
@@ -167,7 +168,7 @@ def checkout(cart_id: int):
             "INSERT INTO order_items (order_id, product_id, qty, unit_cents) VALUES (?, ?, ?, ?)",
             (order_id, it["product_id"], it["qty"], it["unit_cents"]),
         )
-    conn.execute("DELETE FROM cart_items", (cart_id,))
+    conn.execute("DELETE FROM cart_items WHERE cart_id = ?", (cart_id,))
     conn.execute("COMMIT")
     conn.close()
     return {"order_id": order_id, "total_cents": view["total_cents"]}
@@ -189,32 +190,21 @@ def get_order(order_id: int):
         "total_cents": row["total_cents"],
         "items": [dict(i) for i in items],
     }
-_REVIEWS: dict[int, list[int]] = {}
+_GIFT_APPLIED: dict[int, int] = {}
+GIFT_CODES = {"GIFT10": 1000, "GIFT50": 5000}
 
 
-def _review_summary(product_id: int) -> dict:
-    ratings = _REVIEWS.get(product_id, [])
-    count = len(ratings)
-    avg = round(sum(ratings) / count, 2) if count else 0.0
-    return {"count": count, "avg": avg}
-
-
-@app.post("/products/{product_id}/reviews")
-def add_review(product_id: int, body: dict):
-    rating = body.get("rating")
+@app.post("/cart/{cart_id}/gift-card")
+def apply_gift_card(cart_id: int, body: dict):
     conn = db.connect(db_path())
-    prod = conn.execute("SELECT id FROM products WHERE id = ?", (product_id,)).fetchone()
+    _cart_or_404(conn, cart_id)
+    code = body.get("code")
+    if code not in GIFT_CODES:
+        conn.close()
+        raise HTTPException(status_code=404, detail="unknown gift card")
+    _GIFT_APPLIED[cart_id] = GIFT_CODES[code]
+    view = cart_view(conn, cart_id)
     conn.close()
-    if prod is None:
-        raise HTTPException(status_code=404, detail="product not found")
-    if not isinstance(rating, int) or isinstance(rating, bool) or rating < 1 or rating > 5:
-        raise HTTPException(status_code=400, detail="rating must be 1..5")
-    _REVIEWS.setdefault(product_id, []).append(rating)
-    return _review_summary(product_id)
-
-
-@app.get("/products/{product_id}/reviews")
-def get_reviews(product_id: int):
-    return _review_summary(product_id)
+    return view
 
 # @anchor:routes
