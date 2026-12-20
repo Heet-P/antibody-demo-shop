@@ -167,7 +167,7 @@ def checkout(cart_id: int):
             "INSERT INTO order_items (order_id, product_id, qty, unit_cents) VALUES (?, ?, ?, ?)",
             (order_id, it["product_id"], it["qty"], it["unit_cents"]),
         )
-    conn.execute("DELETE FROM cart_items", (cart_id,))
+    conn.execute("DELETE FROM cart_items WHERE cart_id = ?", (cart_id,))
     conn.execute("COMMIT")
     conn.close()
     return {"order_id": order_id, "total_cents": view["total_cents"]}
